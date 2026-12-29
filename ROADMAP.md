@@ -11,7 +11,7 @@ Implemented in the source tree
 - [x] Reject empty or unknown groups, invalid mappings and missing executables before authentication. Show the resolved path in the authentication request.
 - [x] Check Keychain names with `mima check` and preview a launch with `mima explain` without reading values.
 - [x] Require explicit consent for unprotected CLI writes, including dotenv and MCP imports.
-- [ ] Ship `mima container` with group files on guest tmpfs, opt-in Paprika forwarding, read-only checkout defaults and command passthrough.
+- [x] Ship `mima container` with group files on guest tmpfs, opt-in Paprika forwarding, read-only checkout defaults and command passthrough.
 - [x] Prepare a Developer ID signing, notarization and packaging target.
 
 Before publishing
@@ -31,7 +31,7 @@ Start with a single task. Let an agent diagnose a failed GitHub Actions run in o
 4. Expose capability discovery and stable machine-readable errors to CLI and MCP clients. Keep a bounded local history of decisions without request bodies or credentials.
 5. Test with Codex and Claude Code. Include denied writes, unexpected repositories, changed policy, expired grants and untrusted instructions. A denial must never silently fall back to raw environment access.
 
-For Apple Container, evaluate a narrow broker connection from the guest. Reserve readable file mounts for trusted guests. A readable secret file still grants the guest the credential. Keep writable mounts explicit and test cleanup after interruption.
+For Apple Container, evaluate a narrow broker connection from the guest. The current file mount is for trusted guests. A readable secret file still grants the guest the credential. Keep writable mounts explicit and test cleanup after interruption.
 
 ## Phase 3 — Optional storage providers
 

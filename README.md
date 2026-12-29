@@ -13,7 +13,7 @@
 
 **A Keychain-backed environment manager for macOS.** Store API keys, database URLs, and other secrets in the macOS Keychain. Give a command the variables it needs without exporting them into your shell. A properly signed build can unlock a group with one Touch ID or login password prompt.
 
-[Install](#install) · [Quick start](#quick-start) · [Use with coding agents](#use-with-coding-agents) · [Import existing secrets](#import-existing-secrets) · [Commands](#commands)
+[Install](#install) · [Quick start](#quick-start) · [Use with coding agents](#use-with-coding-agents) · [Apple Container](#apple-container) · [Import existing secrets](#import-existing-secrets) · [Commands](#commands)
 
 ## Install
 
@@ -74,6 +74,44 @@ mima passes these settings via `claude --settings`. Use `claude` as the executab
 ### When an agent invokes mima
 
 With a protected build, the unlock prompt names the requested secrets and caller, and flags recognized coding agents. `mima env` and `mima secret get` require a terminal and refuse to print values when they detect an agent, unless invoked with `--force`. The [security model](#security-model) describes the limits of these checks.
+
+## Apple Container
+
+Run `mima container` from a checkout to open a disposable Linux shell in `/workspace`. The directory is read-only by default. Install [Apple Container](https://github.com/apple/container) and start it with `container system start`. The examples were tested with Container 1.8.0.
+
+```sh
+mima container                              # Shell with no secrets or SSH agent
+mima container --name dev --ssh             # Forward Paprika only
+mima container -- ls -la                    # Run a command and return its exit code
+```
+
+Use a trusted image containing the tools you need. The default `debian:bookworm-slim` provides a basic shell. For example, if your local development image includes Git and OpenSSH, use `mima container --image my-dev:latest --ssh -- git status`. Mima overrides the image entrypoint and needs `/bin/sh`, `sleep infinity`, `cat` and `wc`.
+
+### Mount a group as files
+
+```sh
+mima group link guest GH_TOKEN gh-agent-readonly
+mima group link guest API_KEY api-dev
+mima container --dry-run --name dev --ssh guest
+mima container --name dev --ssh guest -- ls -l /run/secrets
+```
+
+The [original shell example](examples/container-shell.sh) now delegates to this command. Update old guest scripts from `/run/secrets/gh_token` to `/run/secrets/GH_TOKEN`.
+
+The example assumes both named secrets already exist. Each variable name becomes a filename, preserving case. The guest gets `/run/secrets/GH_TOKEN` and `/run/secrets/API_KEY`. Values are streamed over stdin into private mode-0600 files on guest tmpfs. Mima does not put them in the host or guest launch environment, command arguments, image or checkout. Binary data and trailing newlines are preserved. A tool that only accepts environment variables can read its file for a single invocation inside the guest, for example `GH_TOKEN="$(cat /run/secrets/GH_TOKEN)" gh auth status`.
+
+```text
+mima container [--dry-run] [--name NAME] [--image IMAGE] [--writable] [--ssh] [GROUP] [-- COMMAND ARG...]
+```
+
+- `--dry-run` previews the image, mounts, forwarding and executable without accessing the Keychain or launching Container. Use `mima check GROUP` to check names.
+- `--name` gives the guest a recognizable ID. By default mima generates a unique name. Names use 1–63 lowercase ASCII letters, digits and hyphens, starting with a letter or digit.
+- `--writable` lets guest processes modify files on the Mac, including Git metadata. Even a read-only mount exposes untracked files, dotenv files and Git history. Use a clean checkout.
+- `--ssh` forwards only `~/.paprika/agent.sock`. Any guest process with socket access can request signatures. Paprika builds with Apple Container support can show the name, image and workspace alongside the runtime. Those hints cannot identify the guest process. Prefer one-time approvals and end active timed approvals before forwarding.
+
+Use a trusted Container CLI on your PATH and a trusted image. The runtime handles plaintext and the guest can read and transmit mounted credentials. Mima refuses groups containing `--host` mappings because a file cannot enforce a destination. Guest output is unfiltered. Mima stops the guest on exit, including when setup fails after launch. After a crash or forced kill, use `container list` and `container stop NAME` to check for and stop leftover sessions.
+
+See the [container security review](docs/container-security.md) for trust assumptions, cleanup and the proposed credential broker. To exercise the real runtime, run `scripts/test-container.sh` on a Mac with Apple Container running. It uses a disposable checkout, synthetic secrets and a mock socket. It may pull the default Debian image. Regular `swift test` skips the live test.
 
 ## Import existing secrets
 
