@@ -217,6 +217,9 @@ public class NativeKeychain: KeychainProvider {
         var q = query(nil, dataProtection: dataProtection)
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitAll
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        q[kSecUseAuthenticationContext as String] = context
 
         var items: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &items)

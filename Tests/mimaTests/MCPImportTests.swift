@@ -36,7 +36,7 @@ final class MCPImportTests: XCTestCase {
         XCTAssertEqual(gh.moves, [MCPMove(envVar: "GITHUB_PERSONAL_ACCESS_TOKEN", secretName: "mcp-github-github-personal-access-token")])
         XCTAssertEqual(gh.keptEnv, ["LOG_LEVEL"])
         XCTAssertEqual(gh.newCommand, mima)
-        XCTAssertEqual(gh.newArgs, ["run", "mcp-github", "--", "npx", "-y", "@modelcontextprotocol/server-github"])
+        XCTAssertEqual(gh.newArgs, ["run", "--inherit-env", "mcp-github", "--", "npx", "-y", "@modelcontextprotocol/server-github"])
     }
 
     func testCredentialURLIsDetectedByValue() throws {

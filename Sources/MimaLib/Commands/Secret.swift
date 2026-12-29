@@ -3,6 +3,17 @@ import Foundation
 import Darwin
 import LocalAuthentication
 
+struct StorageOptions: ParsableArguments {
+    @Flag(help: "Permit writing to the legacy login Keychain without user presence on an unentitled build.")
+    var allowUnprotected = false
+
+    func requireWritableStorage(entitled: Bool = NativeKeychain.hasAccessGroupEntitlement()) throws {
+        guard entitled || allowUnprotected else {
+            throw ValidationError("This build stores secrets without a user presence prompt. Run 'mima doctor' or explicitly pass --allow-unprotected for legacy storage.")
+        }
+    }
+}
+
 struct Secret: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage secrets in the Secure Enclave",
@@ -21,11 +32,14 @@ struct Secret: ParsableCommand {
         @Flag(help: "Read the value from stdin, e.g. `pbpaste | mima secret add x --stdin`. One trailing newline is stripped.")
         var stdin = false
 
+        @OptionGroup var storage: StorageOptions
+
         func validate() throws {
             if stdin && value != nil { throw ValidationError("Pass the value as an argument or with --stdin, not both.") }
         }
 
         func run() throws {
+            try storage.requireWritableStorage()
             let data: Data
             do {
                 data = try readSecretValue(prompt: "Enter value for '\(name)': ", inline: value, fromStdin: stdin)
@@ -71,11 +85,14 @@ struct Secret: ParsableCommand {
         @Flag(help: "Read the new value from stdin. One trailing newline is stripped.")
         var stdin = false
 
+        @OptionGroup var storage: StorageOptions
+
         func validate() throws {
             if stdin && value != nil { throw ValidationError("Pass the value as an argument or with --stdin, not both.") }
         }
 
         func run() throws {
+            try storage.requireWritableStorage()
             do {
                 let data = try readSecretValue(prompt: "New value for '\(name)': ", inline: value, fromStdin: stdin)
                 try KeychainManager.shared.update(key: name, value: data)

@@ -14,7 +14,9 @@ class MockKeychain: KeychainProvider {
         return protection
     }
 
+    private(set) var readCount = 0
     func get(key: String, context: LAContext?) throws -> Data {
+        readCount += 1
         guard let data = items[key] else { throw KeychainError.itemNotFound }
         return data
     }

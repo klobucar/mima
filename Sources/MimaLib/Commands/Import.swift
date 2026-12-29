@@ -24,7 +24,10 @@ struct Import: ParsableCommand {
     @Flag(help: "Replace the value of secrets that already exist instead of skipping them")
     var overwrite = false
 
+    @OptionGroup var storage: StorageOptions
+
     func run() throws {
+        try storage.requireWritableStorage()
         let text: String
         do {
             text = try String(contentsOfFile: file, encoding: .utf8)

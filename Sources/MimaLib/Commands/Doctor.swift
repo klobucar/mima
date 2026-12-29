@@ -39,7 +39,7 @@ struct Doctor: ParsableCommand {
                 ok("Touch ID-protected storage works (stored and deleted a throwaway item)")
             }
         } else {
-            bad("No keychain-access-groups entitlement: secrets are stored WITHOUT Touch ID protection")
+            bad("No keychain-access-groups entitlement: legacy storage requires --allow-unprotected for writes")
             print("   Rebuild with: make install SIGNING_IDENTITY=\"Apple Development: …\" (see README → Install)")
         }
 

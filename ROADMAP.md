@@ -1,76 +1,42 @@
 # Roadmap
 
-Where mima is and where it's going. The README's [Roadmap section](README.md#roadmap) is the elevator pitch; this file is the working document with rationale, open questions, and explicit non-goals.
+Mima is a local macOS tool for giving a command the credentials it needs. For coding agents, the goal is narrower access to specific operations, with credentials kept inside a trusted component. Today `run` gives real values to the launched process.
 
-## Done
+## Phase 1 — Everyday development
 
-What works today (alpha):
+Implemented in the source tree
 
-- **`mima secret`** — add / list / get / remove secrets in the macOS Keychain. With a paid Apple Developer identity, items carry a `.userPresence` ACL so retrieval requires Touch ID; without one, ad-hoc signing falls back to encryption-at-rest only (see [Install](README.md#install)).
-- **`mima group`** — declare per-project groups in `~/.mima.yaml` mapping environment-variable names to Keychain secret names. Atomic writes.
-- **`mima run <group> -- cmd`** — single `LAContext` unlocks the whole group; child is launched via `execve` with an explicit envp, so the parent never calls `setenv` and values never enter its `environ`.
-- **`mima run --scrub <group> -- cmd`** — agent sandbox flag: the child gets *only* the group plus a minimal safelist (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, `LC_*`). `SSH_AUTH_SOCK` is excluded by default; `--keep VAR` passes extras. `TMPDIR` is kept so tools don't fall back to the shared `/tmp`.
-- **`mima env <group>`** — emit POSIX-quoted `export` lines for `eval "$(mima env …)"`. Documented as deliberately less private than `mima run`.
-- **Lifecycle commands** — `secret add --stdin`, `secret update`, `group unlink` / `group rm`, and `mima import .env --group g`. The interactive prompt takes values up to 8 KB; `getpass` used to cut them silently at 128 bytes.
-- **Caller-aware unlock** — the Touch ID prompt names the secrets, the command, and the parent-process chain, and flags AI agents (`CLAUDE_CODE_CHILD_SESSION=1` or a known agent in the process tree). `env` / `secret get` refuse to print values under an agent or without a terminal unless `--force` is passed.
-- **`mima run --mask`** — streams the child's stdout and stderr through a masker that replaces secret values (raw and JSON-escaped, even when split across reads) with `<mima:NAME>`. Exit codes and signals pass through. Opt-in, because mima stays resident holding the values.
-- **`mima mcp import`** — moves plaintext credentials out of Claude Code, Claude Desktop, Cursor, and `.mcp.json` server configs into the Keychain, and rewrites each server to launch through `mima run`. Dry run by default; `--apply` writes a 0600 backup first and refuses while the owning app is running.
-- **`mima run --claude`** — passes Claude Code `--settings` that mask each group variable linked with `--host` (sandboxed Bash sees a placeholder; the proxy injects the real value only for those hosts) and deny the rest. Config gains an optional long-form mapping `{secret, hosts}`.
-- **Touch ID signing** — `make install SIGNING_IDENTITY=…` builds a minimal `Mima.app` with an embedded provisioning profile, `keychain-access-groups`, and hardened runtime, then symlinks it into `PATH`. `mima doctor` verifies protection end to end and lists unprotected secrets.
-- **CI** — Swift tests, CodeQL, and zizmor run on every push and PR.
+- [x] Create a user config with `mima init`. Never overwrite an existing file.
+- [x] Scrub inherited variables by default. Keep `--scrub` for existing scripts, allow individual `--keep` entries and require `--inherit-env` for the full environment.
+- [x] Reject empty or unknown groups, invalid mappings and missing executables before authentication. Show the resolved path in the authentication request.
+- [x] Check Keychain names with `mima check` and preview a launch with `mima explain` without reading values.
+- [x] Require explicit consent for unprotected CLI writes, including dotenv and MCP imports.
+- [ ] Ship `mima container` with group files on guest tmpfs, opt-in Paprika forwarding, read-only checkout defaults and command passthrough.
+- [x] Prepare a Developer ID signing, notarization and packaging target.
 
-## Planned
+Before publishing
 
-Roughly in priority order.
+- [ ] Obtain a matching Developer ID provisioning profile, notarize and staple a release, verify installation and user presence on a clean Mac, then publish the archive and checksum.
+- [ ] Exercise upgrades with existing MCP configurations and document any client-specific variables needed. Never restore full inheritance automatically.
 
-### 1. Shell hook + directory discovery
+The existing Keychain groups, caller-aware prompts, output masking, Claude sandbox settings and import tools remain supported. See the [usage guide](README.md) for exposure limits.
 
-`mima hook zsh|bash|fish` emits a precmd that walks upward from `pwd` for the nearest `.mima.yaml`. Three loading modes shape how secrets reach the shell:
+## Phase 2 — Delegated operations for agents
 
-- **Wrapper mode** (default) — declared groups become shell functions that expand to `mima run <group> -- "$@"`. Secrets stay process-scoped per invocation. The threat-model-aware default.
-- **Public-env mode** — `.mima.yaml`'s non-secret `env:` section is auto-exported on `cd`; `groups:` (Keychain values) stay behind `mima run`. Mirrors nix-direnv.
-- **Compat mode** (opt-in via `auto_export: true`) — direnv-classic. Strictly weaker against supply-chain attacks; opt-in so the tradeoff is conscious.
+Start with a single task. Let an agent diagnose a failed GitHub Actions run in one approved repository without receiving a GitHub token.
 
-Open questions:
-- Parent/child `.mima.yaml` inheritance — extend or replace?
-- Whether to surface an env-delta on `cd`, like direnv does.
+1. Specify the trust boundary for local agents, same-user processes, writable checkouts and container clients. Protect policy and credentials independently of the repo. Agent detection supplies context only.
+2. Implement one read-only integration. Enforce repository and operation restrictions inside the broker. Prevent the same credential from being exported through `run`, `env`, `secret get` or an override flag. Review returned logs for sensitive data.
+3. Show the requesting client, repository, operation and duration in a native approval UI. Support allow-once, short grants and immediate revocation. Invalidate grants on policy changes. Avoid shell-wide unlocks.
+4. Expose capability discovery and stable machine-readable errors to CLI and MCP clients. Keep a bounded local history of decisions without request bodies or credentials.
+5. Test with Codex and Claude Code. Include denied writes, unexpected repositories, changed policy, expired grants and untrusted instructions. A denial must never silently fall back to raw environment access.
 
-### 2. Trust model
+For Apple Container, evaluate a narrow broker connection from the guest. Reserve readable file mounts for trusted guests. A readable secret file still grants the guest the credential. Keep writable mounts explicit and test cleanup after interruption.
 
-`mima allow` / `mima deny` records a content hash per `.mima.yaml`. Auto-loading refuses any file whose hash isn't in the trust store. Same idea as `direnv allow`. **Required before the shell hook can ship** — without it, `git clone` of a hostile repo turns into code execution on your next `cd`.
+## Phase 3 — Optional storage providers
 
-Open questions:
-- Behaviour on hash mismatch — silent block, or warning that requires `mima allow` to re-bless.
-- Where to store the trust file (`~/.mima/trust.yaml` vs. content-hashed dir).
+Consider resolving user-owned 1Password references alongside Keychain entries once the same disclosure rules can be enforced across providers. Keep the native Keychain path independent of other accounts and services.
 
-### 3. Session agent
+## Deferred
 
-Small launchd daemon holds unlocked group values in memory keyed to a shell session, so one Touch ID covers many `mima run` invocations across that session. Same shape as `ssh-agent` / `op` daemon, with a configurable TTL.
-
-Open questions:
-- Default TTL (lean short — `op` defaults to 30min, mima should probably do less).
-- Session identity: TTY group, PID tree, or explicit unlock token?
-- Memory hygiene: zero on TTL expiry; refuse to swap.
-
-### 4. Nix / flake integration
-
-`use flake` shells out to `nix print-dev-env --json`, caches by `flake.lock` hash, merges into the exported env. Mirrors nix-direnv.
-
-### 5. Dotenv + `PATH_add`
-
-The remaining direnv-shaped niceties: a `.env` loader for non-secret per-project values, `PATH_add` for `<project>/bin`-style PATH munging. Lowest priority — easy to replicate with shell snippets in the meantime.
-
-## Considered, not planned
-
-- **CI runner.** A `mima run` analogue for Linux build runners (env vars or a vault adapter as the backend). Rejected: mima's value props (Touch ID, Keychain, process-scoped envp) all require macOS, and CI environments already have `op run`, `aws-vault exec`, `vault exec`, and native CI secret stores. A small `mima check <group>` preflight (verify every mapped var resolves to *something*, regardless of source) might earn its place; a full runner won't.
-- **Non-macOS support.** mima is a thin shell over the macOS Keychain + LocalAuthentication. A Linux equivalent would need a different secret backend (libsecret, `pass`, KWallet) and a different biometric story (fido2, PAM) — that's a different tool with a different threat model. Fork it if you want it.
-- **Built-in secret rotation / expiry tracking.** Out of scope. Pair with whatever already tracks key age (1Password Watchtower, GitHub secret scanning, AWS rotation).
-- **Vault / 1Password as a backend.** Same reasoning as the CI runner — those tools already exist and are good. mima is the local-Keychain-Touch-ID story, full stop. Use `op run` if you want a hosted vault.
-
-## Maybe — interesting but not committed
-
-Ideas that are speculative; might happen, might not.
-
-- **`mima diff <group>`** — show what differs between two groups, useful when maintaining `dev` / `staging` / `prod`.
-- **`mima export <group>`** — emit a portable group file (mappings only, never values) for sharing structure between machines or onboarding teammates. Pairs with a `mima init` that walks the file and prompts for each value.
-- **Optional audit log.** Opt-in record of which group was unlocked when, written to `~/.mima/audit.log`. Useful for post-hoc "did anything weird touch my Stripe key today?" review. Off by default because the log itself becomes a target.
+Project discovery and shell hooks need explicit trust, reviewable changes and a policy store outside the checkout. A repository may request access but cannot approve itself. Avoid automatic secret exports on directory changes. Nix integration, cloud sync, team vaults and general-purpose CI secret management are outside the current scope.
