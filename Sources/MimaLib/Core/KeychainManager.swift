@@ -50,7 +50,14 @@ public enum KeychainError: Error, CustomStringConvertible {
 }
 
 public class KeychainManager {
-    public static var shared: KeychainProvider = NativeKeychain()
+    private static let lock = NSLock()
+    // Access the provider reference only while holding the lock.
+    nonisolated(unsafe) private static var provider: any KeychainProvider = NativeKeychain()
+
+    public static var shared: any KeychainProvider {
+        get { lock.withLock { provider } }
+        set { lock.withLock { provider = newValue } }
+    }
 }
 
 public class NativeKeychain: KeychainProvider {

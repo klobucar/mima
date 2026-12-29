@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="https://github.com/klobucar/mima/actions/workflows/swift.yml"><img src="https://github.com/klobucar/mima/actions/workflows/swift.yml/badge.svg" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/swift-5.10%2B-orange.svg" alt="Swift 5.10+">
-  <img src="https://img.shields.io/badge/macOS-12%2B-blue.svg" alt="macOS 12+">
+  <img src="https://img.shields.io/badge/swift-6.0%2B-orange.svg" alt="Swift 6.0+">
+  <img src="https://img.shields.io/badge/macOS-15%2B-blue.svg" alt="macOS 15+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
 </p>
 
@@ -17,7 +17,7 @@
 
 ## Install
 
-mima is in alpha. It targets macOS 12 or later and builds from source with Swift 5.10 or later.
+mima is in alpha. It targets macOS 15 or later and builds from source with Swift 6.0 or later.
 
 ```sh
 git clone https://github.com/klobucar/mima.git

@@ -35,7 +35,7 @@ func importDotEnv(
     group: String,
     prefix: String,
     overwrite: Bool,
-    keychain: KeychainProvider,
+    keychain: any KeychainProvider,
     config: ConfigManager
 ) throws -> [ImportResult] {
     var results: [ImportResult] = []

@@ -49,7 +49,8 @@ private func displayName(pid: pid_t, info: kinfo_proc) -> String {
     var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
     var name: String
     if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
-        name = (String(cString: path) as NSString).lastPathComponent
+        let fullPath = path.withUnsafeBytes { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        name = (fullPath as NSString).lastPathComponent
     } else {
         var comm = info.kp_proc.p_comm
         name = withUnsafeBytes(of: &comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
