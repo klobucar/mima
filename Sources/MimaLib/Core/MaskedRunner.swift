@@ -1,9 +1,10 @@
 import Foundation
 import Darwin
+import Synchronization
 
-/// PID of the masked child, for the signal-forwarding handler. A global
-/// because C signal handlers can't capture context.
-private var maskedChildPID: pid_t = 0
+/// The CLI runs one masked child at a time. Its C signal handler reads this
+/// atomic value without acquiring a lock.
+private let maskedChildPID = Atomic<pid_t>(0)
 
 /// Runs `path` with `argv` and `env`, with stdout and stderr piped through
 /// an `OutputMasker`. stdin is inherited. Returns the exit code mima should
@@ -57,12 +58,13 @@ func runMasked(path: String, argv: [String], env: [String: String], secrets: [St
     // Ctrl-C and Ctrl-\ reach the child directly, since it shares the
     // terminal's foreground process group. mima ignores them and exits
     // when the child does. TERM and HUP sent to mima are forwarded.
-    maskedChildPID = pid
+    maskedChildPID.store(pid, ordering: .relaxed)
     signal(SIGINT, SIG_IGN)
     signal(SIGQUIT, SIG_IGN)
     signal(SIGPIPE, SIG_IGN)
     let forward: @convention(c) (Int32) -> Void = { sig in
-        if maskedChildPID > 0 { kill(maskedChildPID, sig) }
+        let child = maskedChildPID.load(ordering: .relaxed)
+        if child > 0 { kill(child, sig) }
     }
     signal(SIGTERM, forward)
     signal(SIGHUP, forward)
@@ -71,7 +73,7 @@ func runMasked(path: String, argv: [String], env: [String: String], secrets: [St
 
     var status: Int32 = 0
     while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
-    maskedChildPID = 0
+    maskedChildPID.store(0, ordering: .relaxed)
     let signalNumber = status & 0x7f
     return signalNumber == 0 ? (status >> 8) & 0xff : 128 + signalNumber
 }

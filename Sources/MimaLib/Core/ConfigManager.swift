@@ -23,7 +23,7 @@ public struct SecretMapping: Codable, Equatable, ExpressibleByStringLiteral {
 
     private enum CodingKeys: String, CodingKey { case secret, hosts }
 
-    public init(from decoder: Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         if let short = try? decoder.singleValueContainer().decode(String.self) {
             self.init(secret: short)
             return
@@ -32,7 +32,7 @@ public struct SecretMapping: Codable, Equatable, ExpressibleByStringLiteral {
         self.init(secret: try c.decode(String.self, forKey: .secret), hosts: try c.decodeIfPresent([String].self, forKey: .hosts) ?? [])
     }
 
-    public func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         if hosts.isEmpty {
             var c = encoder.singleValueContainer()
             try c.encode(secret)
@@ -61,15 +61,14 @@ public enum ConfigError: Error, CustomStringConvertible {
     }
 }
 
-public class ConfigManager {
+public final class ConfigManager: Sendable {
     public static let shared = ConfigManager()
     
-    private let fileManager = FileManager.default
     private let customConfigURL: URL?
     
     private var configPath: URL {
         if let custom = customConfigURL { return custom }
-        let home = fileManager.homeDirectoryForCurrentUser
+        let home = FileManager.default.homeDirectoryForCurrentUser
         return home.appendingPathComponent(".mima.yaml")
     }
     
@@ -78,7 +77,7 @@ public class ConfigManager {
     }
     
     public func load() throws -> MimaConfig {
-        guard fileManager.fileExists(atPath: configPath.path) else {
+        guard FileManager.default.fileExists(atPath: configPath.path) else {
             return MimaConfig()
         }
         
@@ -101,7 +100,7 @@ public class ConfigManager {
         try yamlString.write(to: tempURL, atomically: true, encoding: .utf8)
         
         // Atomic replace
-        _ = try fileManager.replaceItemAt(configPath, withItemAt: tempURL, backupItemName: nil, options: .usingNewMetadataOnly)
+        _ = try FileManager.default.replaceItemAt(configPath, withItemAt: tempURL, backupItemName: nil, options: .usingNewMetadataOnly)
     }
     
     public func link(group: String, envVar: String, secretName: String, hosts: [String] = []) throws {
