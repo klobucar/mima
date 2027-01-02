@@ -46,3 +46,17 @@ uninstall:
 
 clean:
 	rm -rf .build
+
+# Explicit release target. Never submit development or ad-hoc builds.
+.PHONY: release
+release:
+	@case "$(SIGNING_IDENTITY)" in "Developer ID Application:"*) ;; *) echo "Set SIGNING_IDENTITY to a Developer ID Application identity"; exit 1;; esac
+	@test -n "$(NOTARY_PROFILE)" || { echo "Set NOTARY_PROFILE to a notarytool Keychain profile"; exit 1; }
+	$(MAKE) build
+	ditto -c -k --keepParent "$(APP)" "$(BUILD_DIR)/notary.zip"
+	xcrun notarytool submit "$(BUILD_DIR)/notary.zip" --keychain-profile "$(NOTARY_PROFILE)" --wait
+	xcrun stapler staple "$(APP)"
+	xcrun stapler validate "$(APP)"
+	spctl --assess --type execute "$(APP)"
+	ditto -c -k --keepParent "$(APP)" "$(BUILD_DIR)/Mima.zip"
+	shasum -a 256 "$(BUILD_DIR)/Mima.zip"

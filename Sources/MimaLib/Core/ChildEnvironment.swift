@@ -21,9 +21,9 @@ func isScrubSafelisted(_ name: String) -> Bool {
 
 /// Builds the environment for the child process.
 ///
-/// - Inherit (default): the parent environment plus the group's secrets.
+/// - Inherit (--inherit-env): the parent environment plus the group's secrets.
 ///   A secret wins over a parent variable with the same name.
-/// - Scrub: only safelisted parent variables, plus any named in `keep`,
+/// - Scrub (default): only safelisted parent variables, plus any named in `keep`,
 ///   plus the group's secrets. Nothing else from the parent reaches the
 ///   child.
 func buildChildEnvironment(

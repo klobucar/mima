@@ -76,6 +76,10 @@ public final class ConfigManager: Sendable {
         self.customConfigURL = configURL
     }
     
+    func initialize() throws {
+        try Data("groups: {}\n".utf8).write(to: configPath, options: .withoutOverwriting)
+    }
+
     public func load() throws -> MimaConfig {
         guard FileManager.default.fileExists(atPath: configPath.path) else {
             return MimaConfig()

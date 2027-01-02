@@ -17,6 +17,8 @@
 
 ## Install
 
+**Upgrading** — `run` now scrubs the parent environment by default. Use `--keep NAME` for individual variables or `--inherit-env` to restore full inheritance. Existing `--scrub` commands still work. For previously imported MCP servers, add `--keep NAME` before the group for each remaining config variable they need.
+
 mima is in alpha. It targets macOS 15 or later and builds from source with Swift 6.0 or later.
 
 ```sh
@@ -30,27 +32,30 @@ For Touch ID protection, use an **Apple Development** signing identity and a mat
 
 The signed install puts `Mima.app` in `/usr/local/libexec/mima/` and links `/usr/local/bin/mima` to it. Use `PREFIX=` to change the install location. Run `mima doctor` to verify that protected storage works.
 
-**Ad-hoc install.** Plain `make install` stores secrets in the legacy login Keychain. They are encrypted at rest and readable without a prompt by processes running as you while the Keychain is unlocked. If you later switch to a protected build, have the original values on hand. Use `mima doctor` to find unprotected entries, then remove and re-add each one under the signed build.
+**Ad-hoc install.** Plain `make install` uses the legacy login Keychain. This build refuses writes unless you pass `--allow-unprotected` to `secret add`, `secret update`, `import` or `mcp import --apply`. The flag never downgrades a protected build. Legacy items are encrypted at rest and readable without a prompt by processes running as you while the Keychain is unlocked. If you later switch to a protected build, have the original values on hand. Use `mima doctor` to find unprotected entries, then remove and re-add each one under the signed build.
 
 ## Quick start
 
-This example gives the Claude Code CLI one API key. The first command prompts for the value without echoing it.
+This example gives the Claude Code CLI one API key. `mima secret add` prompts for the value without echoing it.
 
 ```sh
+mima init
 mima secret add anthropic-key
 mima group link agent-claude ANTHROPIC_API_KEY anthropic-key
-mima run --scrub agent-claude -- claude
+mima check agent-claude
+mima explain agent-claude -- claude
+mima run agent-claude -- claude
 ```
 
 A **secret** is a named Keychain entry. A **group** maps environment variable names, such as `ANTHROPIC_API_KEY`, to those entries. Group mappings live in `~/.mima.yaml` and contain secret names. One secret can belong to multiple groups.
 
 To rotate a key, run `mima secret update anthropic-key`. Existing group mappings continue to use that entry. Use `mima group list` to see the mappings or `mima secret list` to see the stored names.
 
-Use the same pattern for scripts and other tools. For example, `mima run --scrub staging -- ./deploy.sh` loads the `staging` group for the deployment script.
+Use the same pattern for scripts and other tools. For example, `mima run staging -- ./deploy.sh` loads the `staging` group for the deployment script.
 
 ## Use with coding agents
 
-Launch agents with `mima run --scrub` to give them a group and a small set of inherited variables, such as `PATH`, `HOME`, and `TERM`. Pass an extra variable explicitly with `--keep VAR`. The [run reference](#mima-run) lists which variables are carried through.
+Launch agents with `mima run` to give them a group and a small set of inherited variables, such as `PATH`, `HOME`, and `TERM`. Pass an extra variable explicitly with `--keep VAR`. The [run reference](#mima-run) lists which variables are carried through.
 
 ### Claude Code credential masking
 
@@ -59,7 +64,7 @@ With a Claude Code version that supports sandbox credential settings, use `--cla
 ```sh
 mima secret add gh-agent-readonly
 mima group link agent-claude GH_TOKEN gh-agent-readonly --host api.github.com
-mima run --claude --scrub agent-claude -- claude
+mima run --claude agent-claude -- claude
 ```
 
 A variable linked with `--host` appears as a placeholder to sandboxed Bash. Claude Code's proxy substitutes the real value for requests to the listed hosts using its experimental `sandbox.network.tlsTerminate` setting. Group variables without a host are withheld from sandboxed Bash. Repeat `--host` to allow multiple hosts.
@@ -85,14 +90,20 @@ Each entry becomes a Keychain secret and a mapping in `myapp`. For example, `STR
 ```sh
 mima mcp import                  # Preview the changes
 mima mcp import --apply          # Quit the owning app before applying
-mima mcp import --apply --scrub  # Apply with a scrubbed server environment
+mima mcp import --apply --inherit-env  # Optional full inheritance
 ```
 
 mima scans `~/.claude.json` (including project servers), `./.mcp.json`, Claude Desktop's `claude_desktop_config.json`, and `~/.cursor/mcp.json`. It moves literal credentials from local stdio servers into Keychain groups and rewrites their launch commands to use `mima run`.
 
-Use `--config <path>` to target a specific file or `--all` to import every literal environment value. With `--scrub`, variables still listed in the config are passed through with `--keep`. Before rewriting a file, mima saves a mode-0600 backup containing the original plaintext. After verifying the servers work, remove the backups and rotate any credentials from configs that were committed, shared, or synced.
+Use `--config <path>` to target a specific file or `--all` to import every literal environment value. By default, variables still listed in the config are passed through with `--keep`. Before rewriting a file, mima saves a mode-0600 backup containing the original plaintext. After verifying the servers work, remove the backups and rotate any credentials from configs that were committed, shared, or synced.
 
 ## Commands
+
+### Preflight
+
+- `mima init` creates an empty `~/.mima.yaml` if absent. Linking a group also creates the file.
+- `mima check <group>` validates mappings and checks the Keychain account names visible to this build. A missing entry produces a nonzero exit. This cannot guarantee a later unlock.
+- `mima explain [run flags] <group> -- <command> [args...]` shows the working directory, resolved executable, inherited variable names, storage mode and mappings. It does not launch the command, display arguments or read secret values.
 
 ### `mima secret`
 
@@ -127,14 +138,16 @@ groups:
 
 ```text
 mima run <group> -- <command> [args...]
-mima run --scrub --keep <VAR> <group> -- <command> [args...]
-mima run --scrub --mask <group> -- <command> [args...]
-mima run --scrub --claude <group> -- claude [args...]
+mima run --inherit-env <group> -- <command> [args...]
+mima run --keep <VAR> <group> -- <command> [args...]
+mima run --mask <group> -- <command> [args...]
+mima run --claude <group> -- claude [args...]
 ```
 
-Put mima flags before the group name and command arguments after `--`. By default, the child inherits your shell environment and group values take precedence.
+Put mima flags before the group name and command arguments after `--`. If the group is missing or empty, mima exits with an error before starting the command. Mima resolves the initial executable against the calling PATH before authentication. Group values take precedence in the child, including any PATH used by descendants.
 
-- **`--scrub`** limits inherited variables to `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, and `LC_*`. Use repeatable `--keep VAR` with `--scrub` to carry through additional variables, such as `SSH_AUTH_SOCK`.
+- **`--scrub`** (default) limits inherited variables to `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, and `LC_*`. Use repeatable `--keep VAR` to carry through additional variables, such as `SSH_AUTH_SOCK`.
+- **`--inherit-env`** passes the entire parent environment, including unrelated credentials. It conflicts with `--scrub` and `--keep`.
 - **`--mask`** redacts raw and JSON-escaped group secret values of at least four bytes in stdout and stderr, replacing them with `<mima:NAME>`. mima stays running to filter the output, and the command sees pipes for stdout and stderr. This can affect colors and full-screen terminal apps.
 - **`--claude`** configures [Claude Code credential masking](#claude-code-credential-masking). Use it without `--mask`.
 
@@ -162,7 +175,15 @@ Commands and their descendants can read the credentials they receive. `--scrub` 
 
 ## Roadmap
 
-Per-project config discovery, shell hooks, a trust model for project configs, and a session agent are planned. See [ROADMAP.md](ROADMAP.md) for details.
+Next up are signed distribution and scoped, read-only GitHub operations for agents. See [ROADMAP.md](ROADMAP.md).
+
+### Release packaging
+
+Maintainers with a matching Developer ID Application provisioning profile and a configured notarytool Keychain profile can run the following to submit the signed app to Apple and create a stapled archive at `.build/release/Mima.zip`. Publishing the archive is a separate step.
+
+```sh
+make release SIGNING_IDENTITY="Developer ID Application: Your Name (XXXXXXXXXX)" PROFILE=/path/to/distribution.provisionprofile NOTARY_PROFILE=mima-notary
+```
 
 ## Related
 

@@ -43,7 +43,7 @@ if [[ "$IDENTITY" == "-" ]]; then
   # gets the binary killed at launch.
   codesign --force --sign - --identifier "$BUNDLE_ID" "$BINARY"
   echo "⚠️  Ad-hoc signed $BINARY without entitlements." >&2
-  echo "   Secrets will be stored WITHOUT Touch ID protection." >&2
+  echo "   Writes require --allow-unprotected and will have no Touch ID protection." >&2
   echo "   For Touch ID: make install SIGNING_IDENTITY=\"Apple Development: <name> (<id>)\"" >&2
   exit 0
 fi
@@ -118,8 +118,10 @@ plutil -lint -s "$TMP/entitlements.plist" "$APP/Contents/Info.plist"
 # Hardened runtime and no get-task-allow: other processes running as
 # you can't attach a debugger or inject dylibs into mima while it holds
 # unlocked secrets.
+timestamp=--timestamp=none
+if [[ "$IDENTITY" == "Developer ID Application:"* ]]; then timestamp=--timestamp; fi
 codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" \
-  --entitlements "$TMP/entitlements.plist" --options runtime --timestamp=none "$APP"
+  --entitlements "$TMP/entitlements.plist" --options runtime "$timestamp" "$APP"
 
 # --- Verify -----------------------------------------------------------
 codesign --verify --strict "$APP"

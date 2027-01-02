@@ -37,13 +37,23 @@ struct MCP: ParsableCommand {
         @Flag(help: "Launch servers with `mima run --scrub`, keeping the env vars still listed in the config.")
         var scrub = false
 
+        @Flag(help: "Launch imported servers with the full parent environment.")
+        var inheritEnv = false
+
+        func validate() throws {
+            if scrub && inheritEnv { throw ValidationError("Choose --scrub or --inherit-env.") }
+        }
+
         @Flag(help: "If a secret with the same name exists, replace its value instead of skipping the server.")
         var overwrite = false
 
         @Flag(help: "With --apply, rewrite configs even if the app that owns them is running.")
         var force = false
 
+        @OptionGroup var storage: StorageOptions
+
         func run() throws {
+            if apply { try storage.requireWritableStorage() }
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             let cwd = FileManager.default.currentDirectoryPath
             let locations = configs.isEmpty
@@ -74,7 +84,7 @@ struct MCP: ParsableCommand {
                     continue
                 }
 
-                let plans = planMCPImport(config: config, mimaPath: mimaPath, all: all, scrub: scrub, takenGroups: &takenGroups)
+                let plans = planMCPImport(config: config, mimaPath: mimaPath, all: all, scrub: !inheritEnv, takenGroups: &takenGroups)
                 print("📄 \(location.path) (\(location.label))")
                 if plans.isEmpty {
                     print("   nothing to move")

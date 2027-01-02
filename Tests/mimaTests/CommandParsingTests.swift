@@ -5,12 +5,30 @@ import XCTest
 /// Parse through `MimaApp.parseAsRoot` so these tests use the same
 /// routing, `validate()` calls, and passthrough behaviour as the real CLI.
 final class CommandParsingTests: XCTestCase {
-    private func parseRun(_ args: [String]) throws -> Run {
+    private func parseRun(_ args: [String]) throws -> LaunchOptions {
         let command = try MimaApp.parseAsRoot(["run"] + args)
-        return try XCTUnwrap(command as? Run)
+        return try XCTUnwrap(command as? Run).options
     }
 
     // MARK: - mima run <group> -- cmd
+
+    func testRunRejectsMissingAndEmptyGroupsBeforeLaunch() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "groups: {empty: {}}".write(to: url, atomically: true, encoding: .utf8)
+        let config = ConfigManager(configURL: url)
+
+        for group in ["missing", "empty"] {
+            for flags in [[], ["--scrub"]] {
+                // A nonexistent executable keeps a regression from replacing the test process.
+                let run = try parseRun(flags + [group, "--", url.appendingPathComponent("child").path])
+                XCTAssertThrowsError(try run.plan(config: config)) { error in
+                    XCTAssertTrue(error is ValidationError)
+                    XCTAssertTrue(String(describing: error).contains(group.debugDescription))
+                }
+            }
+        }
+    }
 
     func testDocumentedDoubleDashFormRunsTheCommand() throws {
         XCTAssertEqual(try parseRun(["g", "--", "echo", "hi"]).childArgv, ["echo", "hi"])
@@ -41,8 +59,8 @@ final class CommandParsingTests: XCTestCase {
         XCTAssertEqual(run.childArgv, ["claude"])
     }
 
-    func testScrubIsOffByDefault() throws {
-        XCTAssertFalse(try parseRun(["g", "--", "claude"]).scrub)
+    func testFullInheritanceIsOffByDefault() throws {
+        XCTAssertFalse(try parseRun(["g", "--", "claude"]).inheritEnv)
     }
 
     func testKeepIsRepeatable() throws {
@@ -50,8 +68,10 @@ final class CommandParsingTests: XCTestCase {
         XCTAssertEqual(run.keep, ["SSH_AUTH_SOCK", "EDITOR"])
     }
 
-    func testKeepWithoutScrubIsRejected() {
-        XCTAssertThrowsError(try parseRun(["--keep", "EDITOR", "g", "--", "claude"]))
+    func testKeepAndExplicitInheritance() {
+        XCTAssertNoThrow(try parseRun(["--keep", "EDITOR", "g", "--", "claude"]))
+        XCTAssertThrowsError(try parseRun(["--inherit-env", "--keep", "EDITOR", "g", "--", "claude"]))
+        XCTAssertThrowsError(try parseRun(["--inherit-env", "--scrub", "g", "--", "claude"]))
     }
 
     func testKeepRejectsInvalidName() {

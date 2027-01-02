@@ -115,7 +115,7 @@ func planMCPImport(
                 group: group,
                 moves: moving.map { MCPMove(envVar: $0.0, secretName: "\(group)-\(slug($0.0))") },
                 newCommand: mimaPath,
-                newArgs: ["run"] + (scrub ? ["--scrub"] : []) + keepFlags + [group, "--", command] + args,
+                newArgs: ["run"] + (scrub ? ["--scrub"] : ["--inherit-env"]) + keepFlags + [group, "--", command] + args,
                 keptEnv: kept
             ))
         }
